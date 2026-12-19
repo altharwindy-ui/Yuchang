@@ -1,0 +1,22 @@
+# Local game captures, account statistics and logs
+*.jpg
+*.mp4
+*.log
+*.jsonl
+*.err
+stats/
+test-frames/
+
+# Local settings and worker state
+*.enabled
+*.flag
+.env*
+__pycache__/
+*.py[cod]
+.venv/
+.yuchang/
+
+# Local builds
+*.exe
+*.zip
+*.pdb

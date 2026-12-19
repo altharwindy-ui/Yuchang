@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>渔场 · 星布谷地</title>
+<style>
+*{box-sizing:border-box}body{background:#0a191d;color:#e2f5ef;font:15px/1.6 "Microsoft YaHei",sans-serif;margin:4vh auto;width:min(94%,1140px)}
+header,nav,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:26px;margin:0}h2{font-size:15px;margin:0 0 12px}small,aside{color:#97b9b6}
+#status{color:#7ae6c9}button{border:1px solid #3e605f;background:#173436;color:#d7f5ef;padding:11px 17px;border-radius:9px;font:inherit;cursor:pointer}button:hover{filter:brightness(1.2)}button:disabled{opacity:.45;cursor:default}#fish{background:#95eed2;color:#0e3034;font-weight:bold}#stop{background:#633538;border-color:#945159;color:#ffd5ce}kbd{font:12px monospace;opacity:.75;margin-right:6px}
+nav{margin:20px 0 12px}input{accent-color:#63d3b1}main{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:20px}section{background:#10272c;border:1px solid #214144;padding:18px;border-radius:14px;min-width:0}
+img{width:100%;display:block;aspect-ratio:16/9;background:#071418;border-radius:7px;object-fit:contain}
+#log{overflow:auto;height:238px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 Consolas,"Microsoft YaHei";color:#b4dfd8}
+#catchlist{max-height:285px;overflow:auto}article{display:flex;justify-content:space-between;border-bottom:1px solid #294044;padding:8px 0}
+b{font-size:20px;color:#9bf4d1}#foodstate{color:#f3cc8e}footer{margin-top:15px;color:#a9c7c2}#aim{margin-bottom:12px}
+@media(max-width:750px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>星布谷地 · 渔场</h1><span id="status">正在连接</span></header>
+<nav><button id="probe">识别测试</button><button id="walk"><kbd>F8</kbd>仅往返</button><button id="fish"><kbd>F10</kbd>往返钓鱼</button><button id="stop"><kbd>F9</kbd>停止</button></nav>
+<div class="row"><label><input type="checkbox" id="eat"> 饱食度归零时自动按 Z 使用快捷栏食物</label><small>设置保存在本机，下次启动钓鱼时生效</small></div>
+<main><section><h2>游戏画面　<small id="caption">最近一帧</small></h2><img id="preview" alt="等待游戏截图"></section>
+<section><h2>最近的补给状态</h2><div id="foodstate"></div><p id="policy"></p><h2>瞄准记录</h2><div id="aim"></div><div id="reasons"></div><aside>最近 20 次尝试，均值包含取消用时。锁定后仍需等待咬钩。</aside><h2>渔获分布</h2><div id="types"></div></section>
+<section><h2>运行日志</h2><div id="log"></div></section>
+<section><h2>最近渔获　<small id="count"></small></h2><div id="catchlist"></div></section></main>
+<footer>站在有白线的路段并装备鱼竿。启动后切回游戏，切出会停止。仅往返模式不会使用食物。</footer>
+<script>
+const el=id=>document.getElementById(id)
+async function send(path){const r=await fetch('/'+path,{method:'POST'});if(!r.ok)throw Error('操作失败')}
+for(const id of ['walk','fish','probe','stop'])el(id).onclick=()=>send(id).catch(e=>el('status').textContent=e.message)
+el('eat').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('food/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
+let prev='',first=true
+async function update(){
+ try{
+ const [[state,lines],d]=await Promise.all(['state','summary'].map(k=>fetch('/'+k).then(r=>r.json())))
+ el('status').textContent=state
+ for(const id of ['walk','fish','probe'])el(id).disabled=d.active
+ if(!el('eat').disabled)el('eat').checked=d.auto
+ el('policy').textContent=d.auto?'下次运行可使用快捷栏食物':'下次运行在饱食度归零时停止'
+ el('foodstate').textContent=d.hunger==='暂无读数'?'近期未看到饱食度提示':d.hunger
+ el('caption').textContent=d.active?'实时预览':'已暂停 · 最近一帧'
+ if(d.active||first)el('preview').src='/preview?'+Date.now()
+ first=false
+ let text=lines.filter(s=>!s.includes('InlandLakeFishingResult')).join('\n')
+ const log=el('log')
+ if(log.textContent!==text){const follow=!log.textContent||log.scrollHeight-log.scrollTop-log.clientHeight<35;log.textContent=text;if(follow)log.scrollTop=log.scrollHeight}
+ const n=d.aims.length,success=d.aims.filter(v=>v.outcome==='hit_cast').length
+ el('aim').textContent=n?'平均 '+(d.aims.reduce((s,v)=>s+v.seconds,0)/n).toFixed(2)+' 秒 · 锁定抛竿 '+success+' / '+n:'暂无记录'
+ const counts=values=>{const table=new Map();for(const x of values)table.set(x,1+(table.get(x)||0));return [...table].sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' × '+v).join('　')}
+ const labels={timeout:'超时',out_of_range:'超出距离',target_lost:'鱼影丢失',on_target_miss:'未锁定',stopped:'已停止',stamina:'体力不足'}
+ el('reasons').textContent=counts(d.aims.filter(a=>a.outcome!=='hit_cast').map(a=>labels[a.outcome]||a.outcome))
+ if(prev!==JSON.stringify(d.fish)){
+ prev=JSON.stringify(d.fish)
+ el('types').textContent=counts(d.fish.map(v=>v.name))
+ el('count').textContent=d.fish.length+' 条 · '+new Set(d.fish.map(v=>v.name)).size+' 种（最多 100 条）'
+ el('catchlist').replaceChildren(...d.fish.reverse().map(v=>{const a=document.createElement('article'),name=document.createElement('span'),date=document.createElement('small');name.textContent=v.name+(v.is_gold?' · 金边':'')+(v.rarity==='purple'?' · 紫':'')+(v.is_radiant?' · 焕彩':'');date.textContent=v.time;a.append(name,date);return a}))
+ }
+ }catch{el('status').textContent='控制台未连接'}
+ setTimeout(update,document.hidden?2000:600)
+}
+update()
+</script></html>
