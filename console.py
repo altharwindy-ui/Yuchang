@@ -2,6 +2,8 @@ import ctypes,os,subprocess,threading,time,webbrowser,json,tkinter as tk, socket
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from queue import SimpleQueue
+import settings
+settings_lock=threading.Lock()
 u=ctypes.windll.user32
 u.SetProcessDPIAware()
 base=Path(os.environ.get('MAAPETIT_HOME',Path(os.environ['APPDATA'])/'HeyboxDesktop/desktop/extension-artifacts/package-local/ai-desktop.maa-petit/maa-petit'))
@@ -30,7 +32,7 @@ def recent(name):
 def summary():
     fish=recent('fish.jsonl')
     aims=recent('aim.jsonl')[-20:]
-    return dict(auto=eat.exists(),fish=fish,aims=aims,
+    return dict(auto=eat.exists(),fish=fish,aims=aims,config=settings.read(),events=recent('decisions.jsonl')[-40:],
                 hunger=next((s for s in reversed(lines) if '饱食度  ' in s),'暂无读数'),
                 active=proc is not None)
 class Web(BaseHTTPRequestHandler):
@@ -47,10 +49,24 @@ class Web(BaseHTTPRequestHandler):
         if self.path=='/':self.respond((assets/'index.html').read_bytes(),'text/html;charset=utf-8')
         elif self.path=='/state':self.respond(json.dumps([status,lines]).encode(),'application/json')
         elif self.path=='/summary':self.respond(json.dumps(summary()).encode(),'application/json')
+        elif self.path=='/export':
+            self.respond(json.dumps(summary(),ensure_ascii=False,indent=2).encode(),'application/json;charset=utf-8')
         elif self.path.startswith('/preview?') and Path('preview.jpg').exists():self.respond(Path('preview.jpg').read_bytes(),'image/jpeg')
         else:self.send_error(404)
     def do_POST(self):
         if self.headers.get('Host')!=url[7:]:return self.send_error(403)
+        if self.headers.get('Origin')==url and self.path=='/settings':
+            try:
+                size=int(self.headers.get('Content-Length','0'))
+                if not 1<=size<=512:raise ValueError
+                config=settings.validate(json.loads(self.rfile.read(size)))
+                with settings_lock:
+                    tmp=settings.path.with_suffix('.tmp')
+                    tmp.write_text(json.dumps(config),'utf8')
+                    tmp.replace(settings.path)
+            except ValueError:return self.send_error(400)
+            except OSError:return self.send_error(500)
+            return self.respond(b'ok','text/plain')
         if self.headers.get('Origin')==url and self.path in ('/food/on','/food/off'):
             if self.path=='/food/on':eat.touch()
             else:eat.unlink(missing_ok=True)

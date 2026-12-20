@@ -12,6 +12,9 @@ img{width:100%;display:block;aspect-ratio:16/9;background:#071418;border-radius:
 #catchlist{max-height:285px;overflow:auto}article{display:flex;justify-content:space-between;border-bottom:1px solid #294044;padding:8px 0}
 b{font-size:20px;color:#9bf4d1}#foodstate{color:#f3cc8e}footer{margin-top:15px;color:#a9c7c2}#aim{margin-bottom:12px}
 @media(max-width:750px){main{grid-template-columns:1fr}}
+input[type=number]{width:66px;padding:7px;border-radius:6px;background:#091d21;color:#ccf8e9;border:1px solid #497576;font:inherit}
+form,.tools{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:auto;font:14px/1.7 "Microsoft YaHei"}#events article{gap:12px}#metrics{color:#f3cc8e}
 </style>
 <header><h1>星布谷地 · 渔场</h1><span id="status">正在连接</span></header>
 <nav><button id="probe">识别测试</button><button id="walk"><kbd>F8</kbd>仅往返</button><button id="fish"><kbd>F10</kbd>往返钓鱼</button><button id="stop"><kbd>F9</kbd>停止</button></nav>
@@ -19,24 +22,59 @@ b{font-size:20px;color:#9bf4d1}#foodstate{color:#f3cc8e}footer{margin-top:15px;c
 <main><section><h2>游戏画面　<small id="caption">最近一帧</small></h2><img id="preview" alt="等待游戏截图"></section>
 <section><h2>最近的补给状态</h2><div id="foodstate"></div><p id="policy"></p><h2>瞄准记录</h2><div id="aim"></div><div id="reasons"></div><aside>最近 20 次尝试，均值包含取消用时。锁定后仍需等待咬钩。</aside><h2>渔获分布</h2><div id="types"></div></section>
 <section><h2>运行日志</h2><div id="log"></div></section>
-<section><h2>最近渔获　<small id="count"></small></h2><div id="catchlist"></div></section></main>
+<section><h2>最近渔获　<small id="count"></small></h2><div id="catchlist"></div></section>
+<section><h2>出竿与收线　<small>下次启动生效</small></h2>
+<form id="prefs">
+<label>等咬钩 <input type="number" required id="bite" min="8" max="40"> 秒</label>
+<label>收线 <input type="number" required id="reel" min="15" max="60"> 秒</label>
+<label>斜走阈值 <input type="number" required id="angle" min="35" max="80"> °</label>
+<label><input type="checkbox" id="step"> 参考白线斜走转身</label>
+<label><input type="checkbox" id="terrain"> 跳过疑似跨阶鱼影</label>
+<button>保存参数</button><small id="saved" role="status"></small></form>
+<p class="tools"><a href="/export" download="渔场记录.json">导出近期记录</a><label><input type="checkbox" id="freeze"> 暂停画面刷新</label></p>
+<aside>等咬钩超时将收竿重寻。斜走仅在识别到白线且角色靠近中心或能向中心回移时触发。</aside></section>
+<section><h2>目标判断　<small>最近 40 条事件</small></h2><div id="metrics"></div><div id="events"></div></section></main>
 <footer>站在有白线的路段并装备鱼竿。启动后切回游戏，切出会停止。仅往返模式不会使用食物。</footer>
 <script>
 const el=id=>document.getElementById(id)
 async function send(path){const r=await fetch('/'+path,{method:'POST'});if(!r.ok)throw Error('操作失败')}
 for(const id of ['walk','fish','probe','stop'])el(id).onclick=()=>send(id).catch(e=>el('status').textContent=e.message)
 el('eat').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('food/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
+el('prefs').onsubmit=async e=>{
+ e.preventDefault()
+ const cfg={bite:+el('bite').value,reel:+el('reel').value,angle:+el('angle').value,terrain:el('terrain').checked,step:el('step').checked}
+ try{const r=await fetch('/settings',{method:'POST',body:JSON.stringify(cfg)})
+ el('saved').textContent=r.ok?'已保存，下次运行生效':'保存失败，请检查范围'}catch{el('saved').textContent='连接失败'}
+}
+el('prefs').oninput=()=>el('saved').textContent='尚未保存'
+let lastEvents=''
+function showEvents(d){
+ if(first)for(const [key,v] of Object.entries(d.config))el(key)[typeof v==='boolean'?'checked':'value']=v
+ const events=d.events
+ if(lastEvents===JSON.stringify(events))return
+ lastEvents=JSON.stringify(events)
+ const n=k=>events.filter(v=>v.reason===k).length
+ el('metrics').textContent='跨阶跳过 '+n('疑似跨阶')+' · 等钩超时 '+n('bite_timeout')+' · 收线超时 '+n('reel_timeout')
+ const labels={timeout:'瞄准超时',no_reticle:'未找到落点',reel_incomplete:'收线未完成',CastCaught:'成功收竿',bite_timeout:'等钩超时',reel_timeout:'收线超时',CastStopped:'已停止',CastEscaped:'脱钩',bite_cancelled:'抛竿取消'}
+ el('events').replaceChildren(...events.slice().reverse().map(v=>{
+ const item=document.createElement('article'),t=document.createElement('small')
+ t.textContent=v.time
+ const detail=v.angle==null?v.seconds+' 秒':v.angle+'° · '+v.x+','+v.y+(v.step?' · 斜走':'')+(v.motion!=null?' · 移动 '+v.motion+'px':'')+(v.edge?' · 边界 '+v.edge:'')
+ item.append((labels[v.reason]||v.reason)+'  '+detail,t)
+ return item}))
+}
 let prev='',first=true
 async function update(){
  try{
  const [[state,lines],d]=await Promise.all(['state','summary'].map(k=>fetch('/'+k).then(r=>r.json())))
+ showEvents(d)
  el('status').textContent=state
  for(const id of ['walk','fish','probe'])el(id).disabled=d.active
  if(!el('eat').disabled)el('eat').checked=d.auto
  el('policy').textContent=d.auto?'下次运行可使用快捷栏食物':'下次运行在饱食度归零时停止'
  el('foodstate').textContent=d.hunger==='暂无读数'?'近期未看到饱食度提示':d.hunger
  el('caption').textContent=d.active?'实时预览':'已暂停 · 最近一帧'
- if(d.active||first)el('preview').src='/preview?'+Date.now()
+ if((d.active||first)&&!el('freeze').checked)el('preview').src='/preview?'+Date.now()
  first=false
  let text=lines.filter(s=>!s.includes('InlandLakeFishingResult')).join('\n')
  const log=el('log')
@@ -44,7 +82,7 @@ async function update(){
  const n=d.aims.length,success=d.aims.filter(v=>v.outcome==='hit_cast').length
  el('aim').textContent=n?'平均 '+(d.aims.reduce((s,v)=>s+v.seconds,0)/n).toFixed(2)+' 秒 · 锁定抛竿 '+success+' / '+n:'暂无记录'
  const counts=values=>{const table=new Map();for(const x of values)table.set(x,1+(table.get(x)||0));return [...table].sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' × '+v).join('　')}
- const labels={timeout:'超时',out_of_range:'超出距离',target_lost:'鱼影丢失',on_target_miss:'未锁定',stopped:'已停止',stamina:'体力不足'}
+ const labels={no_reticle:'未找到落点',timeout:'瞄准超时',out_of_range:'超出距离',target_lost:'鱼影丢失',on_target_miss:'未锁定',stopped:'已停止',stamina:'体力不足'}
  el('reasons').textContent=counts(d.aims.filter(a=>a.outcome!=='hit_cast').map(a=>labels[a.outcome]||a.outcome))
  if(prev!==JSON.stringify(d.fish)){
  prev=JSON.stringify(d.fish)
@@ -57,3 +95,5 @@ async function update(){
 }
 update()
 </script></html>
+
+

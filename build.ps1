@@ -6,7 +6,7 @@ $payload=Join-Path $PSScriptRoot 'pond.zip'
 $stream=[IO.File]::Create($payload)
 $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach($name in @('console.py','index.html','pond.py','fishing.py','satiety.py','digits.npz','sit.png')){
+    foreach($name in @('console.py','index.html','pond.py','fishing.py','settings.py','terrain.py','satiety.py','digits.npz','sit.png')){
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $PSScriptRoot $name),$name,[IO.Compression.CompressionLevel]::Optimal)
     }
 } finally { $zip.Dispose(); $stream.Dispose() }
@@ -14,3 +14,4 @@ try {
 if($LASTEXITCODE){throw 'Compilation failed'}
 Remove-Item -LiteralPath $payload
 Get-Item -LiteralPath .\Yuchang.exe | Select-Object Name,Length
+

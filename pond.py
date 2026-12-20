@@ -125,6 +125,7 @@ def stripe(im):
     return best
 
 class Patrol(m._ContinuousLinePatrol):
+    stripe=staticmethod(stripe)
     turns=gap=clear=last_log=locked_ticks=0
     locked=False
     key='forward'
@@ -366,7 +367,7 @@ def main():
             m.submit_aim_samples=lambda *a,**k:None
             m.CoastalSampleCollector.submit=lambda *a,**k:None
             m.CoastalSampleCollector.maybe_capture_lighting_shift=lambda *a,**k:None
-            log(m.run_inland_lake_fishing(r,a,dict(auto_eat=auto_eat,enable_sprint=True,cast_strategy='flick_cast',record_harvest=True,approach_shore=False),food_vision=monitor,fish_detector_fn=fast_fish,plan_line_fn=route,stats_tracker=Journal('inland_lake',root=Path.cwd()/'stats')))
+            log(m.run_inland_lake_fishing(r,a,dict(bite_timeout=fishing.CFG["bite"],reel_timeout=fishing.CFG["reel"],auto_eat=auto_eat,enable_sprint=True,cast_strategy='flick_cast',record_harvest=True,approach_shore=False),food_vision=monitor,fish_detector_fn=fast_fish,plan_line_fn=route,stats_tracker=Journal('inland_lake',root=Path.cwd()/'stats')))
     finally:
         a.release()
         log('已释放按键')
@@ -376,6 +377,7 @@ if __name__=='__main__':
         if stop.is_set(): log('已停止')
         else: log(str(exc));sys.exit(1)
     except Exception:log(traceback.format_exc());sys.exit(1)
+
 
 
 

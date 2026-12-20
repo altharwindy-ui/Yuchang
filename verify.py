@@ -94,10 +94,49 @@ class Tests(unittest.TestCase):
             self.assertTrue(all(f.cy<=418 for f in targets))
             self.assertTrue(any(fishing.forward(f) for f in targets))
 
+    def test_terrace(self):
+        from terrain import boundaries,barrier
+        edges=boundaries(sample("route21"))
+        self.assertIsNotNone(barrier(edges,SimpleNamespace(cx=299,cy=316)))
+        self.assertIsNone(barrier(edges,SimpleNamespace(cx=299,cy=470)))
+        self.assertIsNone(barrier([(300,0,246,480)],SimpleNamespace(cx=299,cy=180)))
+
+    def test_tracking(self):
+        def fish(x,area,gold=False):return SimpleNamespace(cx=x,cy=220,is_gold=gold,area_px=area)
+        target=fish(300,960)
+        next_fish=fish(321,920)
+        self.assertIs(fishing.match([fish(315,990,True),fish(314,160),next_fish],target,314,220,40),next_fish)
+        self.assertIsNone(fishing.match([fish(600,960)],target,314,220,40))
+
+    def test_settings(self):
+        import settings
+        for opts in [dict(bite=7),dict(reel=61),dict(angle=90),dict(step=1),dict(bite=10.5)]:
+            with self.assertRaises(ValueError):settings.validate(dict(settings.defaults,**opts))
+
+    def test_reel_timeout(self):
+        with patch.object(fishing,'BASE_REEL',return_value=SimpleNamespace(outcome='timeout')),patch.object(fishing,'event') as event:
+            fishing.timed_reel(reel_timeout=25)
+            event.assert_called_once_with('reel_timeout',seconds=25)
+
+    def test_bite_timeout(self):
+        from unittest.mock import Mock
+        import inspect
+        shared=inspect.getmodule(fishing.BASE_FINISH)
+        confirm=inspect.getsource(fishing.BASE_FINISH).split('confirm = ')[1].split('(')[0].strip()
+        runtime=Mock(stopped=False)
+        with patch.object(shared,confirm,return_value=SimpleNamespace(frame=None)),patch.object(shared,'wait_for_bite',return_value=shared.BiteTimeout(None)) as wait,patch.object(shared._fv,'retract_cast_and_wait',return_value=False) as retract,patch.object(fishing,'event') as event:
+            result=fishing.finish(runtime,Mock(),Mock(),Mock(),Mock(),policy=pond.m._INLAND_CAST_REEL_POLICY,
+                bite_timeout=12,reel_timeout=25,cast_idx=1,record_harvest=False)
+            self.assertEqual(wait.call_args.kwargs['bite_timeout'],12)
+            self.assertEqual(result.cause,'bite_timeout')
+            retract.assert_called_once()
+            self.assertEqual(event.call_args.args[0],'bite_timeout')
+
     def test_invalid_scene(self):
         self.assertIsNone(pond.stripe(pond.np.zeros((720,1280,3),dtype='uint8')))
 
 if __name__=='__main__':
     unittest.main(argv=[sys.argv[0]],verbosity=2)
+
 
 
