@@ -16,6 +16,72 @@ def sample(t):
     return cv.resize(im,(1280,720))
 
 class Tests(unittest.TestCase):
+    def test_label_review(self):
+        import tempfile,samples
+        with tempfile.TemporaryDirectory(dir='stats') as tmp,patch.object(samples,'ROOT',Path(tmp)):
+            key='vid1234abcd-000001'
+            row=dict(key=key,source='vid1234abcd',boxes=[],original=[],revision=0,status='pending')
+            samples.write(samples.path_for(key),row)
+            with self.assertRaises(ValueError):samples.path_for('../pond')
+            with self.assertRaises(ValueError):samples.review(dict(row,boxes=[[1278,0,10,10,0]]))
+            saved=samples.review(dict(row,status='verified',boxes=[[11,12,55,40,0]]))
+            self.assertEqual(saved['revision'],1)
+            self.assertEqual(saved['original'],[])
+            with self.assertRaises(ValueError):samples.review(row)
+            with self.assertRaises(ValueError):samples.train()
+
+    def test_proposals(self):
+        import minifish
+        im=sample('route3')
+        data=list(minifish.candidates(im))
+        self.assertLessEqual(len(data),60)
+        self.assertTrue(any(abs(x-1044)<40 and abs(y-328)<40 for (x,y),_ in data))
+        if Path('pilot.xml.gz').exists():
+            model=cv.ml.RTrees_load('pilot.xml.gz')
+            self.assertTrue(all(0<=score<=1 for score,_,_ in minifish.predict(model,im)))
+    def test_dense_pond(self):
+        for alpha in (1,.38,.23):
+            frame=sample('route3')
+            if alpha<1:
+                frame=cv.GaussianBlur(cv.convertScaleAbs(frame,alpha=alpha,beta=7),(3,3),.7)
+            hits=pond.fast_fish(frame)
+            for x,y in [(486,311),(976,315),(1044,328)]:
+                self.assertEqual(sum((f.cx-x)**2+(f.cy-y)**2<24**2 for f in hits),1)
+
+    def test_window_motion(self):
+        from windowcheck import shift
+        import numpy as np
+        a=sample('route3')
+        (x,y),quality=shift(a,np.roll(a,18,axis=0))
+        self.assertAlmostEqual(y,18,delta=1)
+        self.assertGreater(quality,.2)
+
+    def test_engine_focus_exit(self):
+        with patch.object(pond,'managed',True), patch.object(pond,'cancelled',return_value=False), \
+             patch.object(pond,'u') as win, patch.object(pond,'switched') as signal:
+            signal.is_set.return_value=False
+            win.GetForegroundWindow.return_value=pond.hw+1
+            self.assertTrue(pond.lost_focus())
+            win.GetForegroundWindow.return_value=pond.hw
+            self.assertFalse(pond.lost_focus())
+            signal.is_set.return_value=True
+            with patch.object(pond,'cancelled',return_value=True):
+                self.assertFalse(pond.lost_focus())
+
+    def test_desktop_resume(self):
+        from desktops import ReturnGate
+        gate=ReturnGate()
+        for here,focused,now in [(False,True,0),(True,True,1),(None,True,2),
+                                 (True,True,3),(True,False,4),(True,True,5),(True,True,6)]:
+            self.assertFalse(gate.ready(here,focused,now))
+        self.assertTrue(gate.ready(True,True,6.3))
+
+    def test_desktop_cancel(self):
+        with patch.object(pond,'cancelled',return_value=True):
+            with patch.object(pond,'Win32Controller') as ctl:
+                self.assertFalse(pond.observe())
+                ctl.assert_not_called()
+
     def test_turn(self):
         import numpy as np
         # Input-free test of heading lock. Vary the theoretical sensitivity.

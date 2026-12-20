@@ -1,4 +1,10 @@
 import os, sys, time, ctypes, json, threading, traceback
+# Use platform's registry fallback when WMI is unresponsive on Windows.
+if sys.platform=='win32':
+    import platform
+    def _no_wmi(*args,**kwargs):
+        raise OSError('WMI unavailable')
+    platform._wmi_query=_no_wmi
 from pathlib import Path
 
 import cv2 as cv
@@ -18,6 +24,13 @@ hw=u.FindWindowW(None,'星布谷地')
 mode=sys.argv[1]
 limit=float(sys.argv[2]) if len(sys.argv)>2 else 0
 stop=threading.Event()
+switched=threading.Event()
+watch=Path('watch.enabled').exists()
+managed=mode in ('walk','fish') and (watch or Path('desktop.enabled').exists())
+def cancelled():
+    return (not u.IsWindow(hw) or u.FindWindowW(None,'星布谷地')!=hw or
+            u.GetAsyncKeyState(0x78)&32768 or Path('stop.flag').exists() or
+            (limit and time.monotonic()-start>limit))
 auto_eat=Path('auto-eat.enabled').is_file()
 def log(s,**kw):
     if str(s).startswith(('瞄准[','首段复测','纠偏校准','首段校准','甩狙跳过学习')):
@@ -62,13 +75,19 @@ class Runtime(m.Runtime):
     log=staticmethod(log)
     @property
     def stopped(self):
-        if u.GetForegroundWindow()!=hw or u.GetAsyncKeyState(0x78)&32768 or Path('stop.flag').exists() or (limit and time.monotonic()-start>limit):
+        if cancelled():
+            stop.set()
+        elif u.GetForegroundWindow()!=hw:
+            switched.set()
             stop.set()
         return stop.is_set()
     def capture(self,**kw):
         im=super().capture(**kw)
         if im is not None and time.monotonic()-self.last>.45:
             self.last=time.monotonic()
+            if mode in ('fish','walk'):
+                from samples import collect
+                collect(im)
             if hasattr(self,'monitor'):
                 self.monitor.inspect(im)
             cv.imwrite('next.jpg',cv.resize(im,(640,360)))
@@ -84,9 +103,7 @@ class Runtime(m.Runtime):
             self.previous=text
         return hits
 
-def fast_fish(im):
-    return [f for f in m.detect_inland_fish_shadows(im,use_inland_seg=False,mask_route_line=False)
-            if f.cy<=418 and f.dist_to_player<490]
+from shadows import scan as fast_fish
 
 def route(im):
     return m.LineContour2DPlan(found=True,at_dead_end=False,reach_px=400.)
@@ -314,17 +331,18 @@ class Patrol(m._ContinuousLinePatrol):
         self.walk_seconds=elapsed+getattr(self,'previous_legs',0.)+delay
         return 'moved',26.
 
-def main():
+def main(resume=False):
     global start
     if not hw: raise RuntimeError('找不到星布谷地窗口')
-    u.SetForegroundWindow(hw)
+    if not resume:u.SetForegroundWindow(hw)
     time.sleep(.1)
     if mode!='probe':
         for _ in range(60):
             if u.GetForegroundWindow()==hw or Path('stop.flag').exists():break
             time.sleep(.1)
     if mode!="probe" and u.GetForegroundWindow()!=hw: raise RuntimeError('请切回游戏后启动')
-    start=time.monotonic()
+    if not resume:start=time.monotonic()
+    if resume and cancelled():return
     ctx=Context()
     r=Runtime(ctx)
     r.display_profile=m.DisplayProfile.FULLSCREEN
@@ -378,8 +396,88 @@ def main():
     finally:
         a.release()
         log('已释放按键')
+def observe(starting=False):
+    from desktops import current,ReturnGate
+    from maa.define import MaaWin32InputMethodEnum as Input
+    if not starting and not watch:
+        for _ in range(35):
+            if cancelled():return False
+            if current(hw) is False:break
+            time.sleep(.1)
+        else:
+            log('未确认切换虚拟桌面，保持停止')
+            return False
+    if cancelled():return False
+    marker=Path('observing.flag')
+    marker.touch()
+    try:
+        log('托管等待游戏前台，仅观察鱼影' if starting else '游戏失去焦点，暂停输入，仅观察鱼影')
+        c=Win32Controller(hw,mouse_method=Input.PostMessage,keyboard_method=Input.PostMessage)
+        c.set_screenshot_target_short_side(720)
+        connected=c.post_connection().wait().succeeded
+        gate=ReturnGate()
+        last=None
+        changed=due=0
+        previous=''
+        while not cancelled():
+            now=time.monotonic()
+            if gate.ready(current(hw),u.GetForegroundWindow()==hw and not u.IsIconic(hw),now):
+                log('游戏已回到前台，重新校准')
+                return True
+            if now>=due:
+                due=now+2
+                msg='后台截图不可用'
+                if u.IsIconic(hw):
+                    msg='已最小化，等待还原窗口'
+                elif connected and c.post_screencap().wait().succeeded:
+                    im=c.cached_image
+                    if im is not None and im.shape[:2]==(720,1280) and im.std()>5:
+                        small=cv.resize(im,(640,360))
+                        if not np.array_equal(last,small):changed=now
+                        last=small
+                        if now-changed<6:
+                            from samples import collect
+                            collect(im)
+                            msg=f'后台观察  鱼影 {len(fast_fish(im))}'
+                            cv.imwrite('next.jpg',small)
+                            try:os.replace('next.jpg','preview.jpg')
+                            except PermissionError:pass
+                        else:msg='后台画面已冻结'
+                if msg!=previous:log(msg)
+                previous=msg
+            time.sleep(.2)
+    finally:marker.unlink(missing_ok=True)
+
+def lost_focus():
+    # The fishing engine can finish on its own focus check before Runtime.stopped.
+    return managed and not cancelled() and (switched.is_set() or u.GetForegroundWindow()!=hw)
+
+def run():
+    global start
+    if mode=='inputtest':
+        from windowcheck import probe
+        start=time.monotonic()
+        probe(hw,log,cancelled,stripe)
+        return
+    resume=False
+    if managed:
+        from desktops import current
+        if current(hw) is not True or u.GetForegroundWindow()!=hw:
+            start=time.monotonic()
+            if not observe(starting=True) or cancelled():return
+            resume=True
+    while True:
+        try:main(resume)
+        except m.NavigationError:
+            if not lost_focus():raise
+        if not lost_focus() or not observe() or cancelled():return
+        stop.clear()
+        switched.clear()
+        log.stalled=False
+        resume=True
+
 if __name__=='__main__':
-    try:main()
+    try:run()
     except m.NavigationError as exc:
         if stop.is_set(): log('已停止')
         else: log(str(exc));sys.exit(1)

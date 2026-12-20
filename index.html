@@ -17,6 +17,7 @@ form,.tools{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:auto;font:14px/1.7 "Microsoft YaHei"}#events article{gap:12px}#metrics{color:#f3cc8e}
 </style>
 <header><h1>星布谷地 · 渔场</h1><span id="status">正在连接</span></header>
+<a href="/review" target="_blank" rel="noopener">鱼影审核与本地训练 ↗</a>
 <nav><button id="probe">识别测试</button><button id="walk"><kbd>F8</kbd>仅往返</button><button id="fish"><kbd>F10</kbd>往返钓鱼</button><button id="stop"><kbd>F9</kbd>停止</button></nav>
 <div class="row"><label><input type="checkbox" id="eat"> 饱食度归零时自动按 Z 使用快捷栏食物</label><small>设置保存在本机，下次启动钓鱼时生效</small></div>
 <main><section><h2>游戏画面　<small id="caption">最近一帧</small></h2><img id="preview" alt="等待游戏截图"></section>
@@ -34,12 +35,17 @@ form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:au
 <p class="tools"><a href="/export" download="渔场记录.json">导出近期记录</a><label><input type="checkbox" id="freeze"> 暂停画面刷新</label></p>
 <aside>等咬钩超时将收竿重寻。斜走仅在识别到白线且角色靠近中心或能向中心回移时触发。</aside></section>
 <section><h2>目标判断　<small>最近 40 条事件</small></h2><div id="metrics"></div><div id="events"></div></section></main>
-<footer>站在有白线的路段并装备鱼竿。启动后切回游戏，切出会停止。仅往返模式不会使用食物。</footer>
+<div class="row"><label><input type="checkbox" id="desktop"> Windows 虚拟桌面托管</label><small>下次启动生效 · 换桌面后只观察鱼影，切回并聚焦游戏 1.2 秒后重新校准。F9 取消续跑。</small></div>
+<div class="row"><label><input type="checkbox" id="watch"> 同桌面后台观察与续跑</label><small>下次启动生效 · 切出只识别，不抢焦点。切回游戏 1.2 秒后继续操作。最小化暂停截图。</small></div>
+<div class="row"><button id="inputtest">后台输入测试</button><small>站在平直白线上，游戏保持窗口化且未最小化。仅测试短按 W 和转镜，可能前进一小步。</small></div>
+<footer>站在有白线的路段并装备鱼竿。未启用同桌面观察时，同桌面切出会停止。仅往返模式不会使用食物。</footer>
 <script>
 const el=id=>document.getElementById(id)
 async function send(path){const r=await fetch('/'+path,{method:'POST'});if(!r.ok)throw Error('操作失败')}
-for(const id of ['walk','fish','probe','stop'])el(id).onclick=()=>send(id).catch(e=>el('status').textContent=e.message)
+for(const id of ['walk','fish','probe','inputtest','stop'])el(id).onclick=()=>send(id).catch(e=>el('status').textContent=e.message)
 el('eat').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('food/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
+el('watch').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('watch/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
+el('desktop').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('desktop/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
 el('prefs').onsubmit=async e=>{
  e.preventDefault()
  const cfg={bite:+el('bite').value,reel:+el('reel').value,angle:+el('angle').value,terrain:el('terrain').checked,step:el('step').checked}
@@ -69,8 +75,10 @@ async function update(){
  const [[state,lines],d]=await Promise.all(['state','summary'].map(k=>fetch('/'+k).then(r=>r.json())))
  showEvents(d)
  el('status').textContent=state
- for(const id of ['walk','fish','probe'])el(id).disabled=d.active
+ for(const id of ['walk','fish','probe','inputtest'])el(id).disabled=d.active
  if(!el('eat').disabled)el('eat').checked=d.auto
+ if(!el('watch').disabled)el('watch').checked=d.watch
+ if(!el('desktop').disabled)el('desktop').checked=d.desktop
  el('policy').textContent=d.auto?'下次运行可使用快捷栏食物':'下次运行在饱食度归零时停止'
  el('foodstate').textContent=d.hunger==='暂无读数'?'近期未看到饱食度提示':d.hunger
  el('caption').textContent=d.active?'实时预览':'已暂停 · 最近一帧'

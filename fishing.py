@@ -8,6 +8,7 @@ from statistics import median
 
 import maapetit.agent.coastal_vision as vision
 import maapetit.agent.action.inland_lake_fishing as lake
+import shadows
 from satiety import Reader
 
 BASE_AIM = lake.aim_and_cast_reticle
@@ -180,9 +181,9 @@ def aim(runtime, *args, **kwargs):
         seen=begin
         def nearby(frame):
             nonlocal last,vx,vy,seen
-            visible=lake.detect_inland_fish_shadows(frame,use_inland_seg=False,mask_route_line=False)
             now=time.monotonic()
             dt=min(.25,now-seen)
+            visible=shadows.scan(frame,tracking=True,expected=(last.cx+vx*dt,last.cy+vy*dt))
             best=match(visible,last,last.cx+vx*dt,last.cy+vy*dt,220 if now-begin<.75 else 126)
             if not best:return []
             if .025<now-seen<.32:

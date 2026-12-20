@@ -1,23 +1,31 @@
-import ctypes,os,subprocess,threading,time,webbrowser,json,tkinter as tk, socket
+import sys,ctypes,os,subprocess,threading,time,webbrowser,json,tkinter as tk, socket
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from queue import SimpleQueue
 import settings
+import samples
+trainer=None
+trainlog=Path('stats/model/train.json')
+collect=Path('collect.enabled')
 settings_lock=threading.Lock()
 u=ctypes.windll.user32
 u.SetProcessDPIAware()
-base=Path(os.environ.get('MAAPETIT_HOME',Path(os.environ['APPDATA'])/'HeyboxDesktop/desktop/extension-artifacts/package-local/ai-desktop.maa-petit/maa-petit'))
-exe=base/'python/python.exe'
-if not exe.exists():raise SystemExit('未找到 MaaPetit，请设置 MAAPETIT_HOME')
+assets=Path(__file__).resolve().parent
+base=assets
+exe=assets/'python/python.exe'
+if not exe.exists():raise SystemExit('独立版运行库不完整，请重新打开 Yuchang-Standalone.exe')
+os.environ['MAAPETIT_ROOT']=str(base)
 os.environ['MAAFW_BINARY_PATH']=str(base/'maafw')
 url='http://127.0.0.1:18769'
-assets=Path(__file__).resolve().parent
+
 q=SimpleQueue()
 proc=None
 flag=Path('stop.flag')
 status='待机'
 lines=[]
 eat=Path('auto-eat.enabled')
+desktop=Path('desktop.enabled')
+watch=Path('watch.enabled')
 def recent(name):
     path=Path(name)
     if not path.exists():return []
@@ -34,7 +42,7 @@ def summary():
     aims=recent('aim.jsonl')[-20:]
     return dict(auto=eat.exists(),fish=fish,aims=aims,config=settings.read(),events=recent('decisions.jsonl')[-40:],
                 hunger=next((s for s in reversed(lines) if '饱食度  ' in s),'暂无读数'),
-                active=proc is not None)
+                desktop=desktop.exists(),watch=watch.exists(),active=proc is not None)
 class Web(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def respond(self,data,mime):
@@ -47,6 +55,15 @@ class Web(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Host')!=url[7:]:return self.send_error(403)
         if self.path=='/':self.respond((assets/'index.html').read_bytes(),'text/html;charset=utf-8')
+        elif self.path=='/review':self.respond((assets/'review.html').read_bytes(),'text/html;charset=utf-8')
+        elif self.path=='/labels':
+            self.respond(json.dumps(samples.records()).encode(),'application/json')
+        elif self.path=='/training':
+            result=json.loads(trainlog.read_text('utf8'))['result'] if trainlog.exists() else '尚未训练人工审核版'
+            self.respond(json.dumps(dict(result=result,active=trainer is not None and trainer.poll() is None,collect=collect.exists())).encode(),'application/json')
+        elif self.path.startswith('/sample/'):
+            try:self.respond(samples.path_for(self.path[8:]).with_suffix('.jpg').read_bytes(),'image/jpeg')
+            except (ValueError,OSError):self.send_error(404)
         elif self.path=='/state':self.respond(json.dumps([status,lines]).encode(),'application/json')
         elif self.path=='/summary':self.respond(json.dumps(summary()).encode(),'application/json')
         elif self.path=='/export':
@@ -54,7 +71,28 @@ class Web(BaseHTTPRequestHandler):
         elif self.path.startswith('/preview?') and Path('preview.jpg').exists():self.respond(Path('preview.jpg').read_bytes(),'image/jpeg')
         else:self.send_error(404)
     def do_POST(self):
+        global trainer
         if self.headers.get('Host')!=url[7:]:return self.send_error(403)
+        if self.headers.get('Origin')!=url:return self.send_error(403)
+        if self.path in ('/collect/on','/collect/off'):
+            if self.path.endswith('/on'):collect.touch()
+            else:collect.unlink(missing_ok=True)
+            return self.respond(b'ok','text/plain')
+        if self.path=='/review':
+            try:
+                size=int(self.headers.get('Content-Length','0'))
+                if not 0<size<=8192:raise ValueError
+                data=json.loads(self.rfile.read(size))
+                with settings_lock:row=samples.review(data)
+            except (ValueError,KeyError,TypeError,OSError):return self.send_error(400)
+            return self.respond(json.dumps(row).encode(),'application/json')
+        if self.path=='/train':
+            with settings_lock:
+                if trainer is not None and trainer.poll() is None:return self.send_error(409)
+                trainlog.unlink(missing_ok=True)
+                with open('engine.log','ab') as out:
+                    trainer=subprocess.Popen([exe,'-B','-X','utf8',str(assets/'samples.py'),'--train'],stdout=out,stderr=out,creationflags=subprocess.CREATE_NO_WINDOW)
+            return self.respond(b'ok','text/plain')
         if self.headers.get('Origin')==url and self.path=='/settings':
             try:
                 size=int(self.headers.get('Content-Length','0'))
@@ -67,11 +105,19 @@ class Web(BaseHTTPRequestHandler):
             except ValueError:return self.send_error(400)
             except OSError:return self.send_error(500)
             return self.respond(b'ok','text/plain')
+        if self.headers.get('Origin')==url and self.path in ('/watch/on','/watch/off'):
+            if self.path.endswith('/on'):watch.touch()
+            else:watch.unlink(missing_ok=True)
+            return self.respond(b'ok','text/plain')
+        if self.headers.get('Origin')==url and self.path in ('/desktop/on','/desktop/off'):
+            if self.path.endswith('/on'):desktop.touch()
+            else:desktop.unlink(missing_ok=True)
+            return self.respond(b'ok','text/plain')
         if self.headers.get('Origin')==url and self.path in ('/food/on','/food/off'):
             if self.path=='/food/on':eat.touch()
             else:eat.unlink(missing_ok=True)
             return self.respond(b'ok','text/plain')
-        if self.headers.get('Origin')!=url or self.path not in ['/walk','/fish','/stop','/probe']:return self.send_error(403)
+        if self.headers.get('Origin')!=url or self.path not in ['/walk','/fish','/stop','/probe','/inputtest']:return self.send_error(403)
         q.put(self.path[1:])
         self.respond(b'ok','text/plain')
 class Shortcut(BaseHTTPRequestHandler):
@@ -130,17 +176,22 @@ def tick():
         if action=='stop':
             flag.touch()
             if proc:status='停止中'
-        elif not proc and h:
+        elif not proc and h and 0x78 not in down:
             flag.unlink(missing_ok=True)
-            status={'walk':'仅往返','fish':'往返钓鱼','probe':'识别测试'}[action]
-            if action!='probe':u.SetForegroundWindow(h)
+            Path('observing.flag').unlink(missing_ok=True)
+            status={'walk':'仅往返','fish':'往返钓鱼','probe':'识别测试','inputtest':'定向输入测试'}[action]
+            from desktops import current
+            if action in ('walk','fish') and not watch.exists() and (not desktop.exists() or current(h) is True):u.SetForegroundWindow(h)
             with open('engine.log','ab') as out:
-                proc=subprocess.Popen([exe,str(assets/'pond.py'),action],stdout=out,stderr=out,creationflags=subprocess.CREATE_NO_WINDOW)
+                proc=subprocess.Popen([exe,'-B','-X','utf8',str(assets/'pond.py'),action],stdout=out,stderr=out,creationflags=subprocess.CREATE_NO_WINDOW)
         elif not h:status='找不到星布谷地'
     if Path('pond.log').exists():
         with open('pond.log','rb') as f:
             f.seek(max(0,os.fstat(f.fileno()).st_size-10000))
             lines=f.read().decode('utf8','ignore').strip().splitlines()[-50:]
+    if proc and not flag.exists():
+        if Path('observing.flag').exists():status='后台观察中 · 回到游戏后续跑'
+        elif status.startswith('后台观察'):status='恢复运行'
     label.config(text=('渔场   '+status+'    F8 往返    F9 停止    F10 钓鱼\n'+'\n'.join(s[:60] for s in lines if 'InlandLakeFishingResult' not in s)[-250:]) if fg and proc else '')
     win.after(100,tick)
 print('渔场控制台',url,'关闭前请先按 F9')
@@ -148,4 +199,5 @@ if not os.environ.get('YUCHANG_NO_BROWSER'):webbrowser.open(url)
 tick()
 try:win.mainloop()
 finally:flag.touch()
+
 

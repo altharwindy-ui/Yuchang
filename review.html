@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>鱼影审核 · 渔场</title>
+<style>
+*{box-sizing:border-box}body{margin:24px auto;width:min(96%,1440px);background:#09191d;color:#e2f5ef;font:15px/1.6 "Microsoft YaHei",sans-serif}
+header,nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}
+h1{margin:0;font-size:24px}a,strong{color:#99ecd6}nav,section{margin:12px 0}button,select{font:inherit;background:#173436;color:#daf4ed;padding:7px 14px;border:1px solid #366264;border-radius:8px;cursor:pointer}
+button:hover{filter:brightness(1.2)}button:disabled{opacity:.5}button.primary{background:#9cead5;color:#0a2824;font-weight:bold}
+main{display:grid;grid-template-columns:minmax(0,1fr) 278px;gap:18px}
+aside{background:#10262b;padding:18px;border-radius:14px}p,small{color:#afd0cb}canvas{display:block;width:100%;touch-action:none;cursor:crosshair;background:#061215}
+#info{font-variant-numeric:tabular-nums}#msg{color:#ffd385}input{accent-color:#88e6d3}hr{border:0;border-top:1px solid #33504f;margin:20px 0}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>鱼影审核</h1><strong id="stats"></strong><a href="/">返回控制台</a></header>
+<nav><select id="filter"><option value="pending">待审核</option><option value="empty">未检出</option><option value="many">多目标</option><option value="verified">已确认</option><option value="skip">已跳过</option><option value="all">全部</option></select>
+<select id="source"><option value="">全部来源</option></select><button id="prev">上一张</button><button id="next">下一张</button><span id="info"></span></nav>
+<main><div><canvas width="1280" height="720" id="frame"></canvas>
+<section><button id="yes" class="primary">确认并继续 ↵</button><button id="skip">跳过 S</button><button id="undo">撤销 Z</button><button id="reset">恢复预标</button>
+<label><input id="gold" type="checkbox">金边鱼</label><label>查看亮度 <input type="range" min="1" max="3" step=".1" value="1.4" id="light"></label></section>
+<strong id="msg" role="status"></strong></div>
+<aside><strong>人工复核</strong><p>拖动补框，右键删除。框的位置不对时，删除后重画。绿色为普通鱼，黄色为金边鱼。</p>
+<p>只标前方可钓区域的鱼影，鱼身和水底投影算同一条。空水面可以直接确认，无法判断时跳过。亮度只影响预览。</p>
+<label><input type="checkbox" id="collect">采集游戏画面到本机</label><p>每 8 秒最多一帧，累计上限 500 张。刷新页面查看新帧。</p>
+<hr><strong>本地小模型</strong><p>只用人工确认的画面。至少审核两段来源，训练集 15 张，验证集 5 张、5 条鱼。验证通过后下次运行加载。</p>
+<button id="train">训练并验证</button><p id="result"></p></aside></main>
+<script>
+const $=id=>document.getElementById(id),c=$('frame'),ctx=c.getContext('2d')
+let all=[],list=[],i=0,row=null,boxes=[],img=null,start=null,historyStack=[],dirty=false,saving=false
+async function api(path,body){
+ const res=await fetch('/'+path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)})
+ if(!res.ok)throw Error('操作失败，请刷新确认是否已在其他页面修改')
+ return res
+}
+function draw(cursor){
+ ctx.clearRect(0,0,1280,720)
+ if(!img)return
+ ctx.filter='brightness('+$('light').value+')';ctx.drawImage(img,0,0);ctx.filter='none'
+ ctx.strokeStyle='#ffffff70';ctx.lineWidth=1;ctx.setLineDash([8,8])
+ ctx.beginPath();ctx.arc(640,420,490,Math.PI,2*Math.PI);ctx.closePath();ctx.stroke();ctx.setLineDash([])
+ ctx.lineWidth=3
+ for(let [x,y,w,h,g] of boxes){ctx.strokeStyle=g?'#ffcd5d':'#4bffd2';ctx.strokeRect(x,y,w,h)}
+ if(start&&cursor){ctx.strokeStyle='#fff';ctx.strokeRect(...start,cursor[0]-start[0],cursor[1]-start[1])}
+}
+function show(){
+ start=null;img=null;historyStack=[];dirty=false;row=list[i];boxes=row?structuredClone(row.boxes):[];draw()
+ $('stats').textContent=all.filter(r=>r.status==='verified').length+' / '+all.length+' 张已确认'
+ $('info').textContent=row?(i+1)+' / '+list.length+' · '+row.source+' · '+(row.stamp/1000).toFixed(1)+' 秒':'此组没有画面'
+ if(row){const f=new Image(),owner=row;f.onload=()=>{if(owner===row){img=f;draw()}};f.src='/sample/'+row.key}
+}
+function filter(keep=false){
+ const f=$('filter').value,s=$('source').value
+ list=all.filter(r=>(!s||r.source===s)&&(f==='all'||r.status===f||
+ (r.status==='pending'&&((f==='empty'&&!r.boxes.length)||(f==='many'&&r.boxes.length>1)))))
+ if(!keep)i=0
+ i=Math.max(0,Math.min(i,list.length-1));show()
+}
+function move(n){if(!saving&&(!dirty||confirm('放弃未确认的修改？'))){i=Math.max(0,Math.min(i+n,list.length-1));show()}}
+function point(e){const r=c.getBoundingClientRect();return [Math.max(0,Math.min(1280,Math.round((e.clientX-r.left)*1280/r.width))),Math.max(0,Math.min(720,Math.round((e.clientY-r.top)*720/r.height)))]}
+function change(){historyStack.push(structuredClone(boxes));dirty=true}
+c.onpointerdown=e=>{if(img&&!saving&&e.button===0){start=point(e);c.setPointerCapture(e.pointerId)}}
+c.onpointermove=e=>{if(start)draw(point(e))}
+c.onpointercancel=()=>{start=null;draw()}
+c.onpointerup=e=>{if(!start)return;const [x,y]=point(e),[u,v]=start;start=null
+ if(Math.min(Math.abs(x-u),Math.abs(y-v))>=6){change();boxes.push([Math.min(x,u),Math.min(y,v),Math.abs(x-u),Math.abs(y-v),+$('gold').checked])}draw()}
+c.oncontextmenu=e=>{e.preventDefault();if(saving)return;const [x,y]=point(e),j=boxes.findLastIndex(([u,v,w,h])=>x>=u&&y>=v&&x<=u+w&&y<=v+h)
+ if(j>=0){change();boxes.splice(j,1);draw()}}
+async function save(status){
+ if(!row||!img||saving||start)return
+ saving=true
+ try{const updated=await (await api('review',{key:row.key,revision:row.revision,status,boxes})).json()
+ Object.assign(row,updated);const prev=row;filter(true);if(prev===row&&i+1<list.length){i++;show()}
+ $('msg').textContent=status==='skip'?'已跳过':'已保存 '+updated.boxes.length+' 条鱼'}
+ catch(e){$('msg').textContent=e.message}finally{saving=false}
+}
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('yes').onclick=()=>save('verified');$('skip').onclick=()=>save('skip')
+$('undo').onclick=()=>{if(historyStack.length){boxes=historyStack.pop();draw()}}
+$('reset').onclick=()=>{if(row){change();boxes=structuredClone(row.original);draw()}}
+$('light').oninput=()=>draw()
+for(const id of ['source','filter'])$(id).onchange=()=>{if(saving||dirty){$('msg').textContent='请先保存改动或切换画面';return}filter()}
+document.onkeydown=e=>{if(e.repeat||e.target.matches('select,input,button'))return
+ const id={Enter:'yes',s:'skip',z:'undo',ArrowRight:'next',ArrowLeft:'prev'}[e.key];if(id){e.preventDefault();$(id).click()}}
+async function status(){
+ const d=await (await api('training')).json();$('train').disabled=d.active;$('collect').checked=d.collect
+ $('result').textContent=d.active?'本机训练中…':d.result;if(d.active)setTimeout(status,1800)
+}
+$('train').onclick=async()=>{try{await api('train',{});await status()}catch(e){$('result').textContent=e.message}}
+$('collect').onchange=async e=>{try{await api('collect/'+(e.target.checked?'on':'off'),{})}catch(err){e.target.checked=!e.target.checked;$('msg').textContent=err.message}}
+async function init(){
+ all=await (await api('labels')).json()
+ for(const s of new Set(all.map(r=>r.source)))$('source').add(new Option(s,s))
+ filter();await status()
+}
+init().catch(e=>$('msg').textContent=e.message)
+</script></html>
