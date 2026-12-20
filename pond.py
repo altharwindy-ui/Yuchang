@@ -24,6 +24,9 @@ def log(s,**kw):
         return
     if str(s).startswith('鱼塘自动钓鱼已启动'):
         s='往返钓鱼已启动  端点校准 · 快速甩竿 · 全部鱼影 · 自动进食'+('开启' if auto_eat else '关闭')
+    if getattr(log,'stalled',False) and str(s).startswith('看不到脚下的白线'):return
+    if str(s).startswith('连续停滞，白线仍可见'):log.stalled=True
+    if getattr(log,'stalled',False) and str(s).startswith('鱼塘自动钓鱼已完成'):s=str(s).replace('丢失白线','移动停滞')
     line=time.strftime('%H:%M:%S ')+str(s)
     print(line)
     with open('pond.log','a',encoding='utf8') as out: print(line,file=out)
@@ -123,6 +126,10 @@ def stripe(im):
             if rank<55:continue
             if best is None or rank>best[0]:best=(rank,foot+sign*8-640,-np.degrees(np.arctan(slope)),(Y+y)/2)
     return best
+
+def stall_message(line):
+    if line is None:return '连续停滞且白线不可见，停止'
+    return f'连续停滞，白线仍可见，横偏 {line[1]:.0f}px，角度 {line[2]:.1f}°。请检查角色能否手动移动'
 
 class Patrol(m._ContinuousLinePatrol):
     stripe=staticmethod(stripe)
@@ -275,7 +282,7 @@ class Patrol(m._ContinuousLinePatrol):
                 self.stop_walk(adapter)
                 self.recoveries+=1
                 if self.recoveries>2:
-                    log('多次卡住，停止')
+                    log(stall_message(stripe(frame)))
                     return 'line_lost',0.
                 log('画面停滞，退半步重新居中')
                 m._hold_keys_pulse(adapter,('backward' if self.key=='forward' else 'forward',),.19)
@@ -377,6 +384,11 @@ if __name__=='__main__':
         if stop.is_set(): log('已停止')
         else: log(str(exc));sys.exit(1)
     except Exception:log(traceback.format_exc());sys.exit(1)
+
+
+
+
+
 
 
 

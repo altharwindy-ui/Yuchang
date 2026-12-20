@@ -101,6 +101,29 @@ class Tests(unittest.TestCase):
         self.assertIsNone(barrier(edges,SimpleNamespace(cx=299,cy=470)))
         self.assertIsNone(barrier([(300,0,246,480)],SimpleNamespace(cx=299,cy=180)))
 
+    def test_pan_prediction(self):
+        import math
+        from statistics import median
+        predict=fishing.predict_position
+        self.assertEqual(predict(744,311,0,False),(744,311))
+        for step in (True,False):
+            x,y=predict(940,311,230,step)
+            a,b=predict(340,311,-230,step)
+            self.assertAlmostEqual(x+a,1280)
+            self.assertAlmostEqual(y,b)
+        # Independently observed stationary turns, in normalized screen pixels.
+        samples=[(1022,338,230,959,272),(797,349,205,776,340),
+                 (482,371,-226,526,343),(316,284,-208,366,258),
+                 (784,357,205,754,344),(438,272,-167,481,245),
+                 (818,274,158,770,261)]
+        errors=[math.dist(predict(x,y,t,False),(a,b)) for x,y,t,a,b in samples]
+        self.assertLess(median(errors),35)
+        self.assertLess(max(errors),90)
+
+    def test_stall_message(self):
+        self.assertIn('白线不可见',pond.stall_message(None))
+        self.assertIn('白线仍可见',pond.stall_message((163,17,0,635)))
+
     def test_tracking(self):
         def fish(x,area,gold=False):return SimpleNamespace(cx=x,cy=220,is_gold=gold,area_px=area)
         target=fish(300,960)
@@ -137,6 +160,9 @@ class Tests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main(argv=[sys.argv[0]],verbosity=2)
+
+
+
 
 
 

@@ -144,7 +144,8 @@ def tick():
     label.config(text=('渔场   '+status+'    F8 往返    F9 停止    F10 钓鱼\n'+'\n'.join(s[:60] for s in lines if 'InlandLakeFishingResult' not in s)[-250:]) if fg and proc else '')
     win.after(100,tick)
 print('渔场控制台',url,'关闭前请先按 F9')
-webbrowser.open(url)
+if not os.environ.get('YUCHANG_NO_BROWSER'):webbrowser.open(url)
 tick()
 try:win.mainloop()
 finally:flag.touch()
+

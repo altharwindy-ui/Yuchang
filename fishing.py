@@ -62,6 +62,16 @@ def match(visible,fish,x,y,radius):
             choices.append((d+23*abs(math.log(ratio)),f))
     return min(choices,key=lambda p:p[0])[1] if choices else None
 
+def predict_position(cx,cy,turn,stepped):
+    """Predict the same shadow after the camera settles at 1280 x 720."""
+    if not turn:
+        return cx,cy
+    theta=turn*(.0021 if stepped else .0019)
+    dx,dy=cx-640,420-cy
+    x=640+dx*math.cos(theta)-dy*math.sin(theta)
+    y=420-dy*math.cos(theta)-dx*math.sin(theta)
+    return x,y+(65 if stepped else 50)
+
 def school(runtime,adapter,patrol,**kw):
     fish=kw['initial_target']
     dx=fish.cx-640
@@ -96,11 +106,7 @@ def school(runtime,adapter,patrol,**kw):
                 runtime.sleep(.16)
         if runtime.stopped:return 'stopped',0.
         info.update(turn=turn,step=stepped)
-        theta=turn*.0021
-        x=640+dx*math.cos(theta)-(420-fish.cy)*math.sin(theta)
-        y=420-(420-fish.cy)*math.cos(theta)-dx*math.sin(theta)
-        # A diagonal step shifts the view down relative to a pure camera pan.
-        if stepped:y+=65
+        x,y=predict_position(fish.cx,fish.cy,turn,stepped)
         frame=runtime.capture()
         found=match(kw['detect_fish'](frame),fish,x,y,110 if turn else 54)
         if not found:return skip('转向后丢失')
@@ -232,6 +238,9 @@ def install():
     lake._run_confirmed_school_session = school
     lake.is_ready_to_cast_inland = forward
     lake.FISH_CONFIRM_SETTLE_S = .09
+
+
+
 
 
 
