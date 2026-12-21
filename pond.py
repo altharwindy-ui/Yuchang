@@ -454,6 +454,13 @@ def lost_focus():
 
 def run():
     global start
+    if hw and mode in ('walk','fish'):
+        from input_access import permission
+        if permission(hw)=='higher':
+            raise RuntimeError('游戏权限高于操作进程，已停止输入。请重新授权或用普通权限打开游戏。')
+        if Path('stop.flag').exists():return
+        log('输入权限检查完成，等待游戏前台')
+        if limit or (not managed and u.GetForegroundWindow()!=hw):u.SetForegroundWindow(hw)
     if mode=='inputtest':
         from windowcheck import probe
         start=time.monotonic()

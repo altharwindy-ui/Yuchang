@@ -15,9 +15,17 @@ b{font-size:20px;color:#9bf4d1}#foodstate{color:#f3cc8e}footer{margin-top:15px;c
 input[type=number]{width:66px;padding:7px;border-radius:6px;background:#091d21;color:#ccf8e9;border:1px solid #497576;font:inherit}
 form,.tools{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:auto;font:14px/1.7 "Microsoft YaHei"}#events article{gap:12px}#metrics{color:#f3cc8e}
+.mode{display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:#10272c;border:1px solid #2b4d50;border-radius:14px;padding:14px 16px;margin:18px 0 12px}
+.mode[hidden],[hidden]{display:none!important}.tabs{display:flex;background:#091d21;border-radius:10px;padding:4px;gap:4px}.tabs a{text-decoration:none;padding:8px 16px;border-radius:7px;color:#aac4c4}.tabs a[aria-current]{background:#226053;color:#defff3;font-weight:bold}
+#launch{background:#95eed2;color:#0e3034;font-weight:bold;padding:9px 15px;margin-left:auto}
+#note{flex:1;min-width:185px}#hint{width:100%;border-top:1px solid #26464a;padding-top:10px}
 </style>
 <header><h1>星布谷地 · 渔场</h1><span id="status">正在连接</span></header>
-<a href="/review" target="_blank" rel="noopener">鱼影审核与本地训练 ↗</a>
+<div class="mode" id="mode" hidden>
+<div class="tabs" aria-label="运行位置"><a id="localTab" href="/">宿主机</a><a id="boxTab" href="/sandbox/">沙盒后台</a></div>
+<small id="note" role="status"></small><button id="launch" hidden>启动沙盒</button>
+<small id="hint"></small></div>
+<a href="./review" target="_blank" rel="noopener">鱼影审核与本地训练 ↗</a>
 <nav><button id="probe">识别测试</button><button id="walk"><kbd>F8</kbd>仅往返</button><button id="fish"><kbd>F10</kbd>往返钓鱼</button><button id="stop"><kbd>F9</kbd>停止</button></nav>
 <div class="row"><label><input type="checkbox" id="eat"> 饱食度归零时自动按 Z 使用快捷栏食物</label><small>设置保存在本机，下次启动钓鱼时生效</small></div>
 <main><section><h2>游戏画面　<small id="caption">最近一帧</small></h2><img id="preview" alt="等待游戏截图"></section>
@@ -32,7 +40,7 @@ form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:au
 <label><input type="checkbox" id="step"> 参考白线斜走转身</label>
 <label><input type="checkbox" id="terrain"> 跳过疑似跨阶鱼影</label>
 <button>保存参数</button><small id="saved" role="status"></small></form>
-<p class="tools"><a href="/export" download="渔场记录.json">导出近期记录</a><label><input type="checkbox" id="freeze"> 暂停画面刷新</label></p>
+<p class="tools"><a href="./export" download="渔场记录.json">导出近期记录</a><label><input type="checkbox" id="freeze"> 暂停画面刷新</label></p>
 <aside>等咬钩超时将收竿重寻。斜走仅在识别到白线且角色靠近中心或能向中心回移时触发。</aside></section>
 <section><h2>目标判断　<small>最近 40 条事件</small></h2><div id="metrics"></div><div id="events"></div></section></main>
 <div class="row"><label><input type="checkbox" id="desktop"> Windows 虚拟桌面托管</label><small>下次启动生效 · 换桌面后只观察鱼影，切回并聚焦游戏 1.2 秒后重新校准。F9 取消续跑。</small></div>
@@ -41,7 +49,39 @@ form{margin-top:12px}a,#saved{color:#8ce6cf}#events{max-height:218px;overflow:au
 <footer>站在有白线的路段并装备鱼竿。未启用同桌面观察时，同桌面切出会停止。仅往返模式不会使用食物。</footer>
 <script>
 const el=id=>document.getElementById(id)
-async function send(path){const r=await fetch('/'+path,{method:'POST'});if(!r.ok)throw Error('操作失败')}
+const boxMode=location.pathname.startsWith('/sandbox/')
+let ready=false, pending=false
+const boxInfo='沙盒内登录游戏，装备鱼竿并站到白线上。保持沙盒展开，宿主机可切到其他窗口。快捷键只在对应桌面生效。'
+function enablePanel(ok){
+ for(const x of document.querySelectorAll('nav button,main input,main button,.row input,.row button'))x.disabled=!ok
+ for(const link of document.querySelectorAll('a:not(.tabs a)'))link.hidden=!ok
+}
+async function modeInfo(){
+ if(!boxMode){
+   const info=await fetch('/environment').then(r=>r.json())
+   if(info.guest){el('status').title='当前在沙盒内';return}
+   el('mode').hidden=false
+   el('localTab').setAttribute('aria-current','page')
+   el('note').textContent='操作本机游戏窗口'
+   el('hint').textContent='切换页面只改变控制对象，已启动的任务会继续运行。需要独立挂机时选择“沙盒后台”。'
+   return
+ }
+ el('mode').hidden=false
+ el('boxTab').setAttribute('aria-current','page')
+ document.title='沙盒后台 · 渔场'
+ el('hint').textContent='启动时申请 8 GB 内存，只读映射游戏与启动目录，仅专用交换目录可读写。关闭沙盒会清除内部登录和渔获记录。'
+ enablePanel(false)
+ for(const id of ['desktop','watch','inputtest'])el(id).closest('.row').hidden=true
+ document.querySelector('footer').textContent=boxInfo
+}
+el('launch').onclick=async()=>{
+ if(pending)return
+ pending=true
+ el('launch').disabled=true
+ el('note').textContent='正在请求启动…'
+ try{await send('start')}catch{el('note').textContent='请求失败，请重试'}finally{pending=false}
+}
+async function send(path){const r=await fetch('./'+path,{method:'POST'});if(!r.ok)throw Error('操作失败')}
 for(const id of ['walk','fish','probe','inputtest','stop'])el(id).onclick=()=>send(id).catch(e=>el('status').textContent=e.message)
 el('eat').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('food/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
 el('watch').onchange=async e=>{const box=e.target;box.disabled=true;try{await send('watch/'+(box.checked?'on':'off'))}catch{box.checked=!box.checked}finally{box.disabled=false}}
@@ -49,7 +89,7 @@ el('desktop').onchange=async e=>{const box=e.target;box.disabled=true;try{await 
 el('prefs').onsubmit=async e=>{
  e.preventDefault()
  const cfg={bite:+el('bite').value,reel:+el('reel').value,angle:+el('angle').value,terrain:el('terrain').checked,step:el('step').checked}
- try{const r=await fetch('/settings',{method:'POST',body:JSON.stringify(cfg)})
+ try{const r=await fetch('./settings',{method:'POST',body:JSON.stringify(cfg)})
  el('saved').textContent=r.ok?'已保存，下次运行生效':'保存失败，请检查范围'}catch{el('saved').textContent='连接失败'}
 }
 el('prefs').oninput=()=>el('saved').textContent='尚未保存'
@@ -72,9 +112,31 @@ function showEvents(d){
 let prev='',first=true
 async function update(){
  try{
- const [[state,lines],d]=await Promise.all(['state','summary'].map(k=>fetch('/'+k).then(r=>r.json())))
+ if(boxMode&&!ready){
+    const info=await fetch('./status').then(r=>r.json())
+    el('launch').hidden=false
+    el('launch').disabled=info.busy||pending
+    el('launch').textContent=info.busy?'连接中…':'启动或重连沙盒'
+    el('note').textContent=info.note||'未连接 · 启动后自动连接'
+    el('status').textContent='沙盒待连接'
+    if(!info.configured||info.busy){setTimeout(update,1200);return}
+    const health=await fetch('./summary')
+    if(!health.ok){setTimeout(update,2500);return}
+ }
+ const [[state,lines],d]=await Promise.all(['state','summary'].map(k=>fetch('./'+k).then(r=>r.json())))
+ if(boxMode&&!ready){
+    ready=true
+    enablePanel(true)
+    el('launch').hidden=true
+    el('note').textContent='已连接 · 操作沙盒内游戏'
+    el('hint').textContent='切换回宿主机页面不会停止沙盒任务。关闭沙盒前请先导出渔获记录。'
+ }
  showEvents(d)
  el('status').textContent=state
+ if(!boxMode && !el('mode').hidden){
+    el('note').textContent=({higher:'游戏以管理员运行 · 启动往返或钓鱼时需确认 Windows 授权',missing:'未发现宿主机游戏',unknown:'暂时无法检查游戏权限',ok:'操作本机游戏窗口'})[d.access]||'操作本机游戏窗口'
+    if(d.active && d.access==='higher')el('note').textContent='授权后请切回宿主机游戏，保持游戏在前台'
+ }
  for(const id of ['walk','fish','probe','inputtest'])el(id).disabled=d.active
  if(!el('eat').disabled)el('eat').checked=d.auto
  if(!el('watch').disabled)el('watch').checked=d.watch
@@ -82,7 +144,7 @@ async function update(){
  el('policy').textContent=d.auto?'下次运行可使用快捷栏食物':'下次运行在饱食度归零时停止'
  el('foodstate').textContent=d.hunger==='暂无读数'?'近期未看到饱食度提示':d.hunger
  el('caption').textContent=d.active?'实时预览':'已暂停 · 最近一帧'
- if((d.active||first)&&!el('freeze').checked)el('preview').src='/preview?'+Date.now()
+ if((d.active||first)&&!el('freeze').checked)el('preview').src='./preview?'+Date.now()
  first=false
  let text=lines.filter(s=>!s.includes('InlandLakeFishingResult')).join('\n')
  const log=el('log')
@@ -98,10 +160,8 @@ async function update(){
  el('count').textContent=d.fish.length+' 条 · '+new Set(d.fish.map(v=>v.name)).size+' 种（最多 100 条）'
  el('catchlist').replaceChildren(...d.fish.reverse().map(v=>{const a=document.createElement('article'),name=document.createElement('span'),date=document.createElement('small');name.textContent=v.name+(v.is_gold?' · 金边':'')+(v.rarity==='purple'?' · 紫':'')+(v.is_radiant?' · 焕彩':'');date.textContent=v.time;a.append(name,date);return a}))
  }
- }catch{el('status').textContent='控制台未连接'}
+ }catch{el('status').textContent='控制台未连接';if(boxMode){ready=false;first=true;enablePanel(false);el('note').textContent='正在重新连接沙盒…'}}
  setTimeout(update,document.hidden?2000:600)
 }
-update()
+modeInfo().finally(update)
 </script></html>
-
-

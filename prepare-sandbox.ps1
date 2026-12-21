@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $kit -Force | Out-Null
 if((Get-Item -LiteralPath $kit).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link'}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Program) -Destination (Join-Path $kit 'Yuchang.exe') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'sandbox-start.cmd') -Destination $kit -Force
-if(Get-ChildItem -LiteralPath $kit -Force | Where-Object {$_.Name -notin @('Yuchang.exe','sandbox-start.cmd')}){throw 'Unexpected files in kit'}
+if(Get-ChildItem -LiteralPath $kit -Force | Where-Object {$_.Name -notin @('Yuchang.exe','sandbox-start.cmd','sandbox_relay.py','relay2.py')}){throw 'Unexpected files in kit'}
 $g=[Security.SecurityElement]::Escape($game)
 $k=[Security.SecurityElement]::Escape($kit)
 $xml=@"

@@ -12,6 +12,7 @@ if errorlevel 1 (
     exit /b 1
 )
 set YUCHANG_NO_BROWSER=1
+set YUCHANG_GUEST=1
 start "" Yuchang.exe
 echo [InternetShortcut]>"%USERPROFILE%\Desktop\Yuchang.url"
 echo URL=http://127.0.0.1:18769/>>"%USERPROFILE%\Desktop\Yuchang.url"

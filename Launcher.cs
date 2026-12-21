@@ -33,7 +33,22 @@ class Launcher {
         var app=Assembly.GetExecutingAssembly();
         var root=Path.GetDirectoryName(app.Location);
         bool test=args.Length==1 && args[0]=="--self-test";
+        string option=args.Length==1?args[0]:"";
+        bool worker=option=="--run-walk" || option=="--run-fish" || option=="--run-check";
         try {
+            if(option=="--request-walk" || option=="--request-fish" || option=="--request-check"){
+                var request=new ProcessStartInfo(app.Location,option.Replace("--request-","--run-")){
+                    WorkingDirectory=root,UseShellExecute=true,Verb="runas"
+                };
+                try {
+                    using(var task=Process.Start(request)){
+                        task.WaitForExit();
+                        return task.ExitCode;
+                    }
+                } catch(System.ComponentModel.Win32Exception ex){
+                    return ex.NativeErrorCode==1223?1223:1;
+                }
+            }
             var folder=Extract(app,root);
             var python=Path.Combine(folder,"python","python.exe");
             var command="-B -X utf8 \""+Path.Combine(folder,test?"selftest.py":"console.py")+"\"";
@@ -42,16 +57,25 @@ class Launcher {
                 RedirectStandardError=true,StandardErrorEncoding=Encoding.UTF8,
                 RedirectStandardOutput=test
             };
+            if(worker){
+                if(File.Exists(Path.Combine(root,"stop.flag")))return 0;
+                string mode=option=="--run-check"?"walk 12":option.Substring(6);
+                start.Arguments="-B -X utf8 \""+Path.Combine(folder,"pond.py")+"\" "+mode;
+                start.RedirectStandardOutput=true;
+            }
             var env=start.EnvironmentVariables;
+            env["YUCHANG_EXE"]=app.Location;
             env["MAAPETIT_ROOT"]=folder;
             env["MAAFW_BINARY_PATH"]=Path.Combine(folder,"maafw");
             env["TCL_LIBRARY"]=Path.Combine(folder,"tcl","tcl8.6");
             env["TK_LIBRARY"]=Path.Combine(folder,"tcl","tk8.6");
             env["PATH"]=Path.Combine(folder,"python")+";"+env["MAAFW_BINARY_PATH"]+";"+Environment.SystemDirectory+";"+Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             using(var process=Process.Start(start)){
+                if(worker){process.BeginOutputReadLine();process.BeginErrorReadLine();process.WaitForExit();return process.ExitCode;}
                 var stdout=test?process.StandardOutput.ReadToEndAsync():null;
                 var stderr=process.StandardError.ReadToEnd();
                 process.WaitForExit();
+
                 if(test)File.WriteAllText(Path.Combine(root,"selftest.log"),stdout.Result+stderr);
                 else if(process.ExitCode!=0)throw new Exception(stderr);
                 return process.ExitCode;
@@ -63,4 +87,3 @@ class Launcher {
         }
     }
 }
-

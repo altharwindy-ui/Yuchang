@@ -9,6 +9,8 @@ files={}
 def add(src,dest):
     if not src.is_file():raise FileNotFoundError(src)
     files[Path(dest).as_posix()]=src
+for name in ('sandbox_relay.py','sandbox-start.cmd','input_access.py'):
+    add(Path(name),name)
 def tree(root,rel,where=None):
     path=root/rel
     if not path.is_dir():raise FileNotFoundError(path)

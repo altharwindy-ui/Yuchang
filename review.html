@@ -10,7 +10,7 @@ aside{background:#10262b;padding:18px;border-radius:14px}p,small{color:#afd0cb}c
 #info{font-variant-numeric:tabular-nums}#msg{color:#ffd385}input{accent-color:#88e6d3}hr{border:0;border-top:1px solid #33504f;margin:20px 0}
 @media(max-width:900px){main{grid-template-columns:1fr}}
 </style>
-<header><h1>鱼影审核</h1><strong id="stats"></strong><a href="/">返回控制台</a></header>
+<header><h1>鱼影审核</h1><strong id="stats"></strong><a href="./">返回控制台</a></header>
 <nav><select id="filter"><option value="pending">待审核</option><option value="empty">未检出</option><option value="many">多目标</option><option value="verified">已确认</option><option value="skip">已跳过</option><option value="all">全部</option></select>
 <select id="source"><option value="">全部来源</option></select><button id="prev">上一张</button><button id="next">下一张</button><span id="info"></span></nav>
 <main><div><canvas width="1280" height="720" id="frame"></canvas>
@@ -26,7 +26,7 @@ aside{background:#10262b;padding:18px;border-radius:14px}p,small{color:#afd0cb}c
 const $=id=>document.getElementById(id),c=$('frame'),ctx=c.getContext('2d')
 let all=[],list=[],i=0,row=null,boxes=[],img=null,start=null,historyStack=[],dirty=false,saving=false
 async function api(path,body){
- const res=await fetch('/'+path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)})
+ const res=await fetch('./'+path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)})
  if(!res.ok)throw Error('操作失败，请刷新确认是否已在其他页面修改')
  return res
 }
@@ -44,7 +44,7 @@ function show(){
  start=null;img=null;historyStack=[];dirty=false;row=list[i];boxes=row?structuredClone(row.boxes):[];draw()
  $('stats').textContent=all.filter(r=>r.status==='verified').length+' / '+all.length+' 张已确认'
  $('info').textContent=row?(i+1)+' / '+list.length+' · '+row.source+' · '+(row.stamp/1000).toFixed(1)+' 秒':'此组没有画面'
- if(row){const f=new Image(),owner=row;f.onload=()=>{if(owner===row){img=f;draw()}};f.src='/sample/'+row.key}
+ if(row){const f=new Image(),owner=row;f.onload=()=>{if(owner===row){img=f;draw()}};f.src='./sample/'+row.key}
 }
 function filter(keep=false){
  const f=$('filter').value,s=$('source').value

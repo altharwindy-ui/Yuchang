@@ -4,6 +4,8 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from queue import SimpleQueue
 import settings
 import samples
+import sandbox_relay as sandbox
+from input_access import permission
 trainer=None
 trainlog=Path('stats/model/train.json')
 collect=Path('collect.enabled')
@@ -42,6 +44,7 @@ def summary():
     aims=recent('aim.jsonl')[-20:]
     return dict(auto=eat.exists(),fish=fish,aims=aims,config=settings.read(),events=recent('decisions.jsonl')[-40:],
                 hunger=next((s for s in reversed(lines) if '饱食度  ' in s),'暂无读数'),
+                access=permission(u.FindWindowW(None,'星布谷地')),
                 desktop=desktop.exists(),watch=watch.exists(),active=proc is not None)
 class Web(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
@@ -54,6 +57,8 @@ class Web(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def do_GET(self):
         if self.headers.get('Host')!=url[7:]:return self.send_error(403)
+        if self.path.startswith('/sandbox/'):return sandbox.handle(self)
+        if self.path=='/environment':return self.respond(json.dumps(dict(guest=sandbox.inside)).encode(),'application/json')
         if self.path=='/':self.respond((assets/'index.html').read_bytes(),'text/html;charset=utf-8')
         elif self.path=='/review':self.respond((assets/'review.html').read_bytes(),'text/html;charset=utf-8')
         elif self.path=='/labels':
@@ -74,6 +79,7 @@ class Web(BaseHTTPRequestHandler):
         global trainer
         if self.headers.get('Host')!=url[7:]:return self.send_error(403)
         if self.headers.get('Origin')!=url:return self.send_error(403)
+        if self.path.startswith('/sandbox/'):return sandbox.handle(self)
         if self.path in ('/collect/on','/collect/off'):
             if self.path.endswith('/on'):collect.touch()
             else:collect.unlink(missing_ok=True)
@@ -145,6 +151,8 @@ except OSError:
     webbrowser.open(url)
     raise SystemExit(0)
 threading.Thread(target=server.serve_forever,daemon=True).start()
+if sandbox.inside and sandbox.folder.is_dir():
+    threading.Thread(target=sandbox.guest,daemon=True).start()
 try:
     shortcut=LocalServer(('127.0.0.1',80),Shortcut)
     threading.Thread(target=shortcut.serve_forever,daemon=True).start()
@@ -170,6 +178,7 @@ def tick():
     keys=down
     if proc and proc.poll() is not None:
         status='已停止' if not proc.returncode else '启动或运行失败，请查看日志'
+        if proc.returncode==1223:status='已取消 Windows 授权，未启动操作'
         proc=None
     while not q.empty():
         action=q.get()
@@ -181,6 +190,12 @@ def tick():
             Path('observing.flag').unlink(missing_ok=True)
             status={'walk':'仅往返','fish':'往返钓鱼','probe':'识别测试','inputtest':'定向输入测试'}[action]
             from desktops import current
+            if action in ('walk','fish') and not sandbox.inside and permission(h)=='higher':
+                status='游戏权限较高，请确认 Windows 授权后切回游戏'
+                try:
+                    proc=subprocess.Popen([os.environ['YUCHANG_EXE'],'--request-'+action],creationflags=subprocess.CREATE_NO_WINDOW)
+                except (KeyError,OSError):status='无法启动授权，请使用新版独立版'
+                continue
             if action in ('walk','fish') and not watch.exists() and (not desktop.exists() or current(h) is True):u.SetForegroundWindow(h)
             with open('engine.log','ab') as out:
                 proc=subprocess.Popen([exe,'-B','-X','utf8',str(assets/'pond.py'),action],stdout=out,stderr=out,creationflags=subprocess.CREATE_NO_WINDOW)
