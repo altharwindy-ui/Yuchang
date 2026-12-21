@@ -4,7 +4,8 @@ Yuchang 是一个基于 [MaaPetit](https://github.com/architect9331/MaaPetit) �
 
 ## 快速开始
 
-按照b站[无限循环钓鱼台2.0](https://www.bilibili.com/video/BV1KWCCzZEy4/)搭建好渔场后，在两端放置两格宽的沙发<img width="1717" height="928" alt="image" src="https://github.com/user-attachments/assets/14ab88ba-7c16-4e06-93ff-2c050c57dc7e" />，在道路中央铺设印花-绿茵场（可在电视购购买）在确保食物栏有充足食物的情况下，站在有白线的主路上，装备鱼竿，在[浏览器控制台](http://127.0.0.1:18769/)点击开始并切回游戏，随后游戏保持前台，即可全自动钓鱼
+按照b站[无限循环钓鱼台2.0](https://www.bilibili.com/video/BV1KWCCzZEy4/)搭建好渔场后，在两端放置两格宽的沙发<img width="1717" height="928" alt="image" src="https://github.com/user-attachments/assets/14ab88ba-7c16-4e06-93ff-2c050c57dc7e" />，在道路中央铺设印花-绿茵场（可在电视购购买）<img width="1774" height="1129" alt="image" src="https://github.com/user-attachments/assets/b4825ff1-2a7e-428d-a89a-5bec369df860" />
+在确保食物栏有充足食物的情况下，站在有白线的主路上，装备鱼竿，在[浏览器控制台](http://127.0.0.1:18769/)点击开始并切回游戏，随后游戏保持前台，即可全自动钓鱼
 
 ## 能看见画面但角色不动
 
